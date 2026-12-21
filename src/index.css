@@ -1,0 +1,216 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --bg: #f3f4f5;
+  --surface: #ffffff;
+  --surface-2: #f1f2f3;
+  --surface-3: #e3e5e7;
+  --border: rgba(17, 20, 24, 0.09);
+  --text: #171918;
+  --text-2: #5f6462;
+  --text-3: #8b908d;
+  --brand: #0b5d4b;
+  --brand-strong: #084a3b;
+  --brand-soft: #e2f0ec;
+  --on-brand: #ffffff;
+  --side: #15181b;
+  --side-2: #23272b;
+  --side-text: #e6e8ea;
+  --side-muted: #949ba1;
+
+  --good: #006c10;
+  --good-soft: #e3f4e5;
+  --warn: #8a5a00;
+  --warn-soft: #fdf1d3;
+  --bad: #c22f30;
+  --bad-soft: #fbe6e6;
+  --info: #1b64be;
+  --info-soft: #e2eefc;
+
+  /* chart palette (validated, light surface #ffffff) */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --status-good: #0aac23;
+  --status-warn: #fbb315;
+  --status-serious: #f18a59;
+  --status-bad: #dc3c3d;
+
+  --shadow-card: 0 0 0 1px rgba(17, 20, 24, 0.07);
+  --shadow-pop: 0 12px 32px -8px rgba(17, 20, 24, 0.22), 0 0 0 1px rgba(17, 20, 24, 0.08);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d0e0e;
+  --surface: #191919;
+  --surface-2: #222423;
+  --surface-3: #2c2f2d;
+  --border: rgba(255, 255, 255, 0.1);
+  --text: #efefef;
+  --text-2: #a4a8a6;
+  --text-3: #767b78;
+  --brand: #2fae90;
+  --brand-strong: #49c2a5;
+  --brand-soft: rgba(47, 174, 144, 0.16);
+  --on-brand: #06231c;
+  --side: #131516;
+  --side-2: #202325;
+
+  --good: #53c556;
+  --good-soft: rgba(83, 197, 86, 0.14);
+  --warn: #fbb315;
+  --warn-soft: rgba(251, 179, 21, 0.14);
+  --bad: #f07a7b;
+  --bad-soft: rgba(235, 98, 99, 0.16);
+  --info: #6aabf1;
+  --info-soft: rgba(106, 171, 241, 0.15);
+
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --grid: #303030;
+  --axis: #474747;
+
+  --avatar-l: 74%;
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-pop: 0 12px 32px -8px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-ink-3: var(--text-3);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-on-brand: var(--on-brand);
+  --color-side: var(--side);
+  --color-side-2: var(--side-2);
+  --color-side-text: var(--side-text);
+  --color-side-muted: var(--side-muted);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+  --animate-fade: fade 0.12s ease-out;
+  --animate-slide: slide 0.18s ease-out;
+  --animate-sheet: sheet 0.2s ease-out;
+  --radius-md: 5px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-2xl: 10px;
+  --radius-3xl: 12px;
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes slide {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes sheet {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes shake {
+  25% { transform: translateX(-8px); }
+  75% { transform: translateX(8px); }
+}
+
+html, body, #root { height: 100%; }
+#root { height: 100dvh; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  font-size: 14px;
+}
+button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:disabled { cursor: not-allowed; }
+.tnum { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+* { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+
+.recharts-wrapper :focus { outline: none; }
+.recharts-text { fill: var(--text-2); font-size: 11px; }
+
+/* iOS zooms the page when a focused field is under 16px */
+@media (max-width: 767px) {
+  input, select, textarea { font-size: 16px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+.no-scrollbar { scrollbar-width: none; }
+
+/* Sidebar menu: a slim, short scrollbar in the sidebar's own tone that is only visible while the
+   pointer or keyboard focus is on the menu. The thumb is painted in the element's text colour,
+   which is what lets it fade — every item inside sets its own colour, so no text is affected. */
+.side-scroll { color: transparent; transition: color 0.25s ease; scrollbar-width: thin; scrollbar-color: currentColor transparent; }
+.side-scroll:hover, .side-scroll:focus-within { color: rgb(255 255 255 / 0.2); }
+@supports selector(::-webkit-scrollbar) {
+  .side-scroll { scrollbar-width: auto; scrollbar-color: auto; }
+  .side-scroll::-webkit-scrollbar { width: 4px; }
+  .side-scroll::-webkit-scrollbar-track { background: transparent; margin-block: 12px; }
+  .side-scroll::-webkit-scrollbar-thumb { background-color: currentColor; border-radius: 4px; }
+}
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+
+@media print {
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: fixed; inset: 0; margin: 0 auto; background: #fff !important; color: #000 !important; }
+}
+
+/* dropdowns: one look everywhere — our own chevron instead of the browser's */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  padding-right: 2.25rem;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238b908d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 14px;
+}
+select:hover:not(:disabled) { border-color: var(--text-3); }
+select:disabled { cursor: not-allowed; }
+select option { background: var(--surface); color: var(--text); font-weight: 400; }

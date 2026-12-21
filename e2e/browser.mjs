@@ -1,0 +1,391 @@
+/**
+ * Browser test of the running system: a real browser (the Edge or Chrome installed on this
+ * computer) signs in, opens every screen, and plays a guest ordering from a table's QR code and
+ * from the menu link while a staff member accepts on the Orders screen.
+ *
+ *   node e2e/browser.mjs [http://127.0.0.1:5173]
+ *
+ * It makes its own restaurant ("E2E …"), so existing data is not touched. Screenshots go to e2e/shots.
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
+
+const BASE = (process.argv[2] ?? 'http://127.0.0.1:5173').replace(/\/$/, '')
+const RUN = Math.random().toString(36).slice(2, 8)
+const PW = 'correct-horse-9'
+const SHOTS = new URL('./shots/', import.meta.url)
+mkdirSync(SHOTS, { recursive: true })
+const shot = (page, name) => page.screenshot({ path: fileURLToPath(new URL(`${name}.png`, SHOTS)) })
+
+let passed = 0
+const failed = []
+const check = (name, ok, detail = '') => {
+  if (ok) passed++
+  else failed.push(name)
+  console.log(`  ${ok ? 'ok   ' : 'FAIL '} ${name}${ok ? '' : `  ${detail}`}`)
+}
+const api = async (method, path, body, token) => {
+  const res = await fetch(`${BASE}/api/${path}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined })
+  const data = res.status === 204 ? null : await res.json()
+  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${JSON.stringify(data)}`)
+  return data
+}
+
+const browser = await chromium.launch({ channel: 'msedge', headless: true }).catch(() => chromium.launch({ channel: 'chrome', headless: true }))
+const problems = []
+const watch = (page, who) => {
+  page.on('pageerror', (e) => problems.push(`${who}: ${e.message}`))
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && problems.push(`${who}: ${m.text()}`))
+  page.on('response', (r) => r.status() >= 500 && problems.push(`${who}: ${r.status()} ${r.url()}`))
+}
+
+try {
+  // ---- a new restaurant signs up through the real sign-up form ----------------------------------
+  console.log('\nSign-up and every screen')
+  const staffCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const staff = await staffCtx.newPage()
+  watch(staff, 'staff')
+  await staff.goto(BASE)
+  await staff.getByRole('tab', { name: 'New restaurant' }).click()
+  const fill = async (label, value) => staff.getByLabel(label, { exact: false }).first().fill(value)
+  await fill('Restaurant name', `E2E Bistro ${RUN}`)
+  await fill('Your full name', 'Ella Owner')
+  await fill('Email', `ella-${RUN}@e2e.example`)
+  await fill('Password', PW)
+  await staff.getByRole('button', { name: 'Create restaurant' }).click()
+  await staff.getByRole('navigation').first().waitFor({ timeout: 15000 })
+  check('a restaurant signs up through the form and lands in the app', true)
+  const token = await staff.evaluate(() => localStorage.getItem('nl-token'))
+
+  for (const path of ['/', '/pos', '/tables', '/orders', '/kitchen', '/reservations', '/menu', '/inventory', '/guests', '/staff', '/attendance', '/payroll', '/messages', '/reports', '/settings']) {
+    const before = problems.length
+    await staff.goto(BASE + path)
+    await staff.getByRole('navigation').first().waitFor({ timeout: 15000 })
+    await staff.waitForTimeout(900)
+    if (path !== '/' && new URL(staff.url()).pathname !== path) problems.push(`staff: ${path} redirected to ${staff.url()}`)
+    const crashed = await staff.getByText(/something went wrong/i).count()
+    check(`screen ${path} opens without errors`, problems.length === before && !crashed, problems.slice(before).join(' | '))
+  }
+
+  // ---- ring an order on the till and pay it ----------------------------------------------------
+  console.log('\nTill')
+  await staff.goto(`${BASE}/pos`)
+  await staff.getByRole('button', { name: /Classic Poutine/ }).first().click()
+  const dialog = staff.getByRole('dialog')
+  if (await dialog.count()) await dialog.getByRole('button', { name: /Add to order/ }).click()
+  await staff.getByRole('tab', { name: /takeout/i }).first().click()
+  await staff.getByRole('button', { name: /Send to kitchen/i }).first().click()
+  await staff.waitForTimeout(800)
+  let boot = await api('GET', 'bootstrap', null, token)
+  check('an order rung on the till reaches the server', boot.orders.length === 1 && boot.orders[0].lines[0].name === 'Classic Poutine', JSON.stringify(boot.orders.map((o) => o.lines.map((l) => l.name))))
+  await shot(staff, 'pos')
+
+  // ---- settings: switch QR ordering on in the real settings screen ----------------------------
+  console.log('\nQR ordering set-up')
+  await staff.goto(`${BASE}/settings`)
+  await staff.getByRole('heading', { name: 'QR codes on the tables' }).scrollIntoViewIfNeeded()
+  boot = await api('GET', 'bootstrap', null, token)
+  check('a new restaurant takes guest orders from the start', boot.settings.ordering.qr && boot.settings.ordering.takeout && !!boot.tableCode)
+  // off and on again through the real switches
+  for (const name of ['Ordering from table QR codes', 'Takeout orders from the menu link']) {
+    await staff.getByRole('switch', { name }).click()
+    await staff.waitForTimeout(700)
+  }
+  boot = await api('GET', 'bootstrap', null, token)
+  check('the switches in Settings turn guest ordering off', !boot.settings.ordering.qr && !boot.settings.ordering.takeout)
+  await staff.getByRole('button', { name: 'Switch it on' }).first().click()
+  await staff.waitForTimeout(700)
+  await staff.getByRole('button', { name: 'Switch it on' }).first().click()
+  await staff.waitForTimeout(1500)
+  boot = await api('GET', 'bootstrap', null, token)
+  check('and back on', boot.settings.ordering.qr && boot.settings.ordering.takeout)
+  check("today's code is shown in Settings and in the top bar", (await staff.getByText(boot.tableCode).count()) >= 2, `code ${boot.tableCode}`)
+  await staff.getByRole('button', { name: /See each table's code/ }).click()
+  check('every table has a QR code picture', (await staff.getByRole('dialog').locator('svg rect, svg path').count()) > boot.tables.length)
+  await shot(staff, 'settings-qr')
+  await staff.keyboard.press('Escape')
+
+  // ---- a guest at a table, on a phone ----------------------------------------------------------
+  console.log('\nGuest at a table (phone)')
+  const table = boot.tables[2]
+  const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const phone = await phoneCtx.newPage()
+  watch(phone, 'guest')
+  await phone.goto(`${BASE}/t/${table.qr}`)
+  await phone.getByRole('heading', { name: `E2E Bistro ${RUN}` }).waitFor({ timeout: 15000 })
+  check('scanning the code opens the menu for that table', (await phone.getByText(`Table ${table.id}`).count()) > 0)
+  await phone.getByRole('button', { name: /Classic Poutine/ }).first().click()
+  if (await phone.getByRole('dialog').count()) await phone.getByRole('dialog').getByRole('button', { name: /^Add/ }).click()
+  await phone.getByRole('button', { name: /Caesar Salad/ }).first().click()
+  if (await phone.getByRole('dialog').count()) await phone.getByRole('dialog').getByRole('button', { name: /^Add/ }).click()
+  await shot(phone, 'guest-menu')
+  await phone.getByRole('button', { name: /View order/ }).click()
+  await shot(phone, 'guest-cart')
+  await phone.getByRole('button', { name: 'Send order to the kitchen' }).click()
+  await phone.getByLabel("Today's code").waitFor()
+  check('the guest is asked for today\'s code before anything is sent', (await api('GET', 'bootstrap', null, token)).webOrders.length === 0)
+  await phone.getByLabel("Today's code").fill('0000' === boot.tableCode ? '1111' : '0000')
+  await phone.getByRole('button', { name: /Confirm and send order/ }).click()
+  await phone.getByRole('alert').waitFor()
+  check('a wrong code is turned away on the phone', /not today's code/.test(await phone.getByRole('alert').innerText()))
+  await phone.getByLabel("Today's code").fill(boot.tableCode)
+  await shot(phone, 'guest-code')
+  await phone.getByRole('button', { name: /Confirm and send order/ }).click()
+  await phone.getByText('Sent — waiting for the restaurant').waitFor({ timeout: 10000 })
+  check('with the right code the order is sent and the phone shows it is waiting', true)
+  await shot(phone, 'guest-waiting')
+
+  // ---- staff accept it on the Orders screen ----------------------------------------------------
+  console.log('\nStaff answer')
+  await staff.goto(`${BASE}/orders`)
+  await staff.getByText('Waiting for your answer').waitFor({ timeout: 10000 })
+  check('the order appears on the Orders screen with its table', (await staff.getByText(`Table ${table.id}`).count()) > 0)
+  await shot(staff, 'orders-waiting')
+  await staff.getByRole('button', { name: 'Accept' }).click()
+  await staff.getByText('Waiting for your answer').waitFor({ state: 'detached', timeout: 10000 })
+  boot = await api('GET', 'bootstrap', null, token)
+  const qrOrder = boot.orders.find((o) => o.source === 'QR')
+  check('accepting makes a dine-in cheque on that table', !!qrOrder && qrOrder.tableId === table.id && qrOrder.lines.length === 2)
+  await phone.getByText(/Accepted — in the kitchen/).waitFor({ timeout: 12000 })
+  check('the phone updates by itself once accepted', true)
+  await staff.goto(`${BASE}/kitchen`)
+  const ticket = await staff.getByText(`Table ${table.id}`).first().waitFor({ timeout: 8000 }).then(() => true, () => false)
+  if (!ticket) await shot(staff, 'kitchen-missing')
+  check('the ticket is on the kitchen display', ticket)
+
+  // ---- the menu link: takeout only -------------------------------------------------------------
+  console.log('\nMenu link (takeout)')
+  await phone.goto(`${BASE}/m/${boot.orderCode}`)
+  await phone.getByText('Menu · order for pickup').waitFor({ timeout: 15000 })
+  await phone.getByRole('button', { name: /Classic Poutine/ }).first().click()
+  if (await phone.getByRole('dialog').count()) await phone.getByRole('dialog').getByRole('button', { name: /^Add/ }).click()
+  await phone.getByRole('button', { name: /View order/ }).click()
+  check('the menu link offers pickup, not a table', (await phone.getByText(/Table /).count()) === 0 && (await phone.getByLabel('Phone').count()) === 1)
+  await phone.getByLabel('Your name').fill('Tess')
+  await phone.getByLabel('Phone').fill('416-555-0142')
+  await phone.getByRole('button', { name: 'Place pickup order' }).click()
+  await phone.getByText('Sent — waiting for the restaurant').waitFor({ timeout: 10000 })
+  await staff.goto(`${BASE}/orders`)
+  await staff.getByText('Waiting for your answer').waitFor({ timeout: 10000 })
+  check('the takeout request shows who it is for', (await staff.getByText(/Tess/).count()) > 0)
+  await staff.getByRole('button', { name: 'Accept' }).click()
+  await phone.getByText(/Accepted — in the kitchen/).waitFor({ timeout: 12000 })
+  boot = await api('GET', 'bootstrap', null, token)
+  const online = boot.orders.find((o) => o.source === 'Online')
+  check('it becomes a takeout cheque with no table', !!online && online.type === 'takeout' && online.tableId === null)
+  await shot(phone, 'guest-takeout-accepted')
+
+  // ---- takeout opening hours: set in Settings, obeyed on the guest's phone ------------------------
+  console.log('\nTakeout opening hours')
+  await staff.goto(`${BASE}/settings`)
+  await staff.getByRole('switch', { name: 'Take takeout orders only during set hours' }).click()
+  await staff.getByLabel('Monday first order').waitFor({ timeout: 5000 })
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+  const today = (await api('GET', `public/menu/${boot.orderCode}`)).today
+  // close today and yesterday (last night's hours could still be running), so it is shut whatever the time is
+  for (const d of [today, (today + 6) % 7]) {
+    await staff.getByRole('switch', { name: `Takeout orders on ${days[d]}` }).click()
+    await staff.waitForTimeout(700)
+  }
+  await staff.getByLabel(`${days[(today + 1) % 7]} first order`).fill('16:30')
+  await staff.waitForTimeout(1200)
+  boot = await api('GET', 'bootstrap', null, token)
+  const oh = boot.settings.ordering
+  check('takeout hours set in Settings are saved', oh.limitHours && oh.hours[today].closed && oh.hours[(today + 1) % 7].open === 990, JSON.stringify(oh.hours))
+  await staff.getByRole('heading', { name: 'Takeout opening hours' }).scrollIntoViewIfNeeded()
+  await shot(staff, 'settings-takeout-hours')
+  await phone.goto(`${BASE}/m/${boot.orderCode}`)
+  await phone.getByText(/Ordering opens tomorrow at 4:30 p\.m\./).waitFor({ timeout: 8000 })
+  await phone.getByText('Online ordering hours').click()
+  check('outside the hours the phone shows the menu and when ordering opens', (await phone.getByRole('button', { name: /Classic Poutine/ }).count()) > 0 && (await phone.getByText('Closed', { exact: true }).count()) === 2)
+  check('and nothing can be added to an order', await phone.getByRole('button', { name: /Classic Poutine/ }).first().isDisabled())
+  await shot(phone, 'guest-takeout-closed')
+  await api('PATCH', 'settings', { ordering: { hours: Array.from({ length: 7 }, () => ({ open: 0, close: 1440, closed: false })) } }, token)
+  await phone.reload()
+  await phone.getByText(/Taking orders for pickup until midnight/).waitFor({ timeout: 8000 })
+  check('inside the hours the phone takes orders again', true)
+
+  // a holiday: today closed from the Settings screen
+  const pad = (n) => String(n).padStart(2, '0')
+  const now = new Date()
+  const dayKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  await staff.getByLabel('Day with no takeout orders').fill(dayKey)
+  await staff.getByRole('button', { name: 'Close this day' }).click()
+  await staff.getByRole('button', { name: `Take takeout orders on ${dayKey}` }).waitFor({ timeout: 5000 })
+  await staff.waitForTimeout(1200)
+  boot = await api('GET', 'bootstrap', null, token)
+  check('a holiday added in Settings is saved', boot.settings.ordering.closedDates.includes(dayKey), JSON.stringify(boot.settings.ordering.closedDates))
+  await shot(staff, 'settings-takeout-holidays')
+  await phone.reload()
+  await phone.getByText(/Online ordering is closed today\. Ordering opens tomorrow/).waitFor({ timeout: 8000 })
+  check('on the holiday the phone shows the menu but takes no orders', await phone.getByRole('button', { name: /Classic Poutine/ }).first().isDisabled())
+  await shot(phone, 'guest-takeout-holiday')
+  await staff.getByRole('button', { name: `Take takeout orders on ${dayKey}` }).click()
+  await staff.waitForTimeout(1200)
+  await phone.reload()
+  await phone.getByText(/Taking orders for pickup until midnight/).waitFor({ timeout: 8000 })
+  check('taking the holiday off opens ordering again', true)
+
+  // ---- the public booking page still works -----------------------------------------------------
+  console.log('\nOther public pages')
+  await api('PATCH', 'settings', { booking: { enabled: true } }, token)
+  await phone.goto(`${BASE}/book/${boot.bookingCode}`)
+  await phone.getByText('Book a table').first().waitFor({ timeout: 15000 })
+  check('the booking page opens', true)
+  await phone.goto(`${BASE}/t/not-a-real-code`)
+  await phone.getByText(/not in use/).waitFor({ timeout: 10000 })
+  check('an unknown table code shows a clear message', true)
+
+  // ---- the menu is the restaurant's own: categories, option groups, items --------------------------
+  console.log('\nEditable menu')
+  await staff.goto(`${BASE}/menu`)
+  await staff.getByRole('button', { name: 'Categories' }).click()
+  let dlg = staff.getByRole('dialog')
+  await dlg.getByLabel('New category name').fill('Brunch')
+  await dlg.getByRole('button', { name: 'Add' }).click()
+  await dlg.getByLabel('Category 1 name').fill('Small Plates')
+  await dlg.getByRole('button', { name: 'Save categories' }).click()
+  await dlg.waitFor({ state: 'detached', timeout: 8000 })
+  boot = await api('GET', 'bootstrap', null, token)
+  check('a category is added and another renamed, items following the rename', boot.categories.includes('Brunch') && boot.categories[0] === 'Small Plates' && boot.menu.some((m) => m.category === 'Small Plates') && !boot.menu.some((m) => m.category === 'Starters'))
+
+  await staff.getByRole('button', { name: 'Options', exact: true }).click()
+  dlg = staff.getByRole('dialog')
+  await dlg.getByRole('button', { name: 'New option group' }).click()
+  await dlg.getByLabel('Group name').fill('Egg style')
+  await dlg.getByRole('switch', { name: 'A choice must be made' }).click()
+  await dlg.getByLabel('Choice 1 name').fill('Poached')
+  await dlg.getByRole('button', { name: 'Add a choice' }).click()
+  await dlg.getByLabel('Choice 2 name').fill('Double eggs')
+  await dlg.getByLabel('Choice 2 extra price').fill('2.5')
+  await dlg.getByRole('button', { name: 'Save group' }).click()
+  await dlg.getByText('Egg style').first().waitFor({ timeout: 8000 })
+  await dlg.getByRole('button', { name: 'Done', exact: true }).click()
+  boot = await api('GET', 'bootstrap', null, token)
+  const eggs = boot.modifierGroups.find((g) => g.name === 'Egg style')
+  check('an option group with a priced choice is saved', !!eggs && eggs.required && eggs.options[1].price === 2.5, JSON.stringify(eggs))
+
+  await staff.getByRole('button', { name: 'Add item' }).click()
+  dlg = staff.getByRole('dialog')
+  await dlg.getByLabel('Name', { exact: true }).fill('Eggs Benny')
+  await dlg.getByLabel('Category').selectOption('Brunch')
+  await dlg.getByLabel('Price (CAD)').fill('16')
+  await dlg.getByLabel('Food cost (CAD)').fill('4')
+  await dlg.getByRole('button', { name: /^Egg style/ }).click()
+  await dlg.getByRole('button', { name: 'Save item' }).click()
+  await staff.waitForTimeout(1200)
+  boot = await api('GET', 'bootstrap', null, token)
+  const benny = boot.menu.find((m) => m.name === 'Eggs Benny')
+  check('a new item is saved in the new category with the option group', !!benny && benny.category === 'Brunch' && benny.modifierGroups.includes(eggs.id), JSON.stringify(benny))
+  await shot(staff, 'menu-editable')
+
+  await staff.goto(`${BASE}/pos`)
+  await staff.getByRole('button', { name: /Brunch/ }).first().click()
+  await staff.getByRole('button', { name: /Eggs Benny/ }).first().click()
+  dlg = staff.getByRole('dialog')
+  await dlg.getByText('Double eggs').click()
+  check('the till asks for the new option and adds its price', (await dlg.getByText('$18.50').count()) > 0)
+  await shot(staff, 'pos-new-option')
+  await staff.keyboard.press('Escape')
+  await phone.goto(`${BASE}/m/${boot.orderCode}`)
+  await phone.getByRole('button', { name: /Eggs Benny/ }).first().waitFor({ timeout: 10000 })
+  check('guests see the new category and item on the menu link', (await phone.getByRole('button', { name: 'Brunch' }).count()) > 0)
+
+  // ---- purchase orders ----------------------------------------------------------------------------
+  console.log('\nPurchase orders')
+  const first = boot.inventory[0]
+  await staff.goto(`${BASE}/inventory`)
+  await staff.getByRole('button', { name: 'Purchase order' }).click()
+  dlg = staff.getByRole('dialog')
+  await dlg.getByLabel(`${first.name} quantity`).fill('7')
+  await dlg.getByRole('button', { name: /^Create \d+ orders?$/ }).click()
+  await dlg.waitFor({ state: 'detached', timeout: 10000 })
+  boot = await api('GET', 'bootstrap', null, token)
+  const po = boot.purchaseOrders.find((p) => p.lines.some((l) => l.itemId === first.id))
+  check('purchase orders are created, one per supplier, with the typed quantity', !!po && po.status === 'ordered' && po.lines.find((l) => l.itemId === first.id).qty === 7, JSON.stringify(boot.purchaseOrders.map((p) => p.number)))
+  await shot(staff, 'purchase-orders')
+  const rowOf = staff.locator('li', { hasText: po.number })
+  await rowOf.getByRole('button', { name: 'Receive' }).click()
+  await staff.getByRole('dialog').getByRole('button', { name: 'Add to stock' }).click()
+  await staff.waitForTimeout(1200)
+  boot = await api('GET', 'bootstrap', null, token)
+  check('receiving the order adds the delivery to stock', boot.inventory.find((i) => i.id === first.id).onHand === first.onHand + 7 && boot.purchaseOrders.find((p) => p.id === po.id).status === 'received')
+
+  // ---- tax set-up is the owner's choice ------------------------------------------------------------
+  console.log('\nTax set-up')
+  await staff.goto(`${BASE}/settings`)
+  await staff.getByRole('tab', { name: 'No sales tax' }).click()
+  await staff.getByText('Nothing is added to cheques').waitFor({ timeout: 5000 })
+  await staff.waitForTimeout(1200)
+  boot = await api('GET', 'bootstrap', null, token)
+  check('the owner can switch sales tax off', boot.settings.salesTax.mode === 'none' && (await staff.getByText(/no tax, guest pays/).count()) > 0, JSON.stringify(boot.settings.salesTax))
+  await staff.getByRole('tab', { name: 'My own taxes' }).click()
+  await staff.getByLabel('Tax 1 name').fill('Service tax')
+  await staff.getByLabel('Tax 1 rate').fill('8')
+  await staff.waitForTimeout(1200)
+  boot = await api('GET', 'bootstrap', null, token)
+  check("the owner's own tax is saved and shown in the example", boot.settings.salesTax.mode === 'custom' && boot.settings.salesTax.taxes[0].name === 'Service tax' && boot.settings.salesTax.taxes[0].rate === 8 && (await staff.getByText(/Service tax \$8\.00/).count()) > 0, JSON.stringify(boot.settings.salesTax))
+  await staff.getByLabel('Tax 1 name').fill('')
+  await staff.getByText(/Give every tax a name\. Not saved yet/).waitFor({ timeout: 5000 })
+  await staff.waitForTimeout(1200)
+  boot = await api('GET', 'bootstrap', null, token)
+  check('a half-typed tax is not saved', boot.settings.salesTax.taxes[0].name === 'Service tax')
+  await shot(staff, 'settings-sales-tax')
+  await staff.getByRole('tab', { name: 'By province' }).click()
+  await staff.getByRole('switch', { name: 'Income tax' }).click()
+  await staff.getByText(/Payroll is not taking off income tax/).waitFor({ timeout: 5000 })
+  await staff.waitForTimeout(1200)
+  boot = await api('GET', 'bootstrap', null, token)
+  check('income tax can be switched off for payroll, with a warning', boot.settings.payrollOn.tax === false && boot.settings.payrollOn.cpp === true && boot.settings.salesTax.mode === 'province', JSON.stringify(boot.settings.payrollOn))
+  await shot(staff, 'settings-payroll-switches')
+  await staff.goto(`${BASE}/payroll`)
+  await staff.getByText(/income tax is switched off in Settings and not taken off/).waitFor({ timeout: 10000 })
+  check('the Payroll screen says what is not taken off', true)
+  await api('PATCH', 'settings', { payrollOn: { cpp: true, ei: true, tax: true } }, token)
+
+  // ---- forgot password: the emailed link ----------------------------------------------------------
+  console.log('\nForgot password')
+  const mailDir = fileURLToPath(new URL('../../pos_backend/sent_emails/', import.meta.url))
+  const mails = () => (existsSync(mailDir) ? readdirSync(mailDir).map((f) => mailDir + f) : [])
+  const before = new Set(mails())
+  const visitor = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage()
+  watch(visitor, 'visitor')
+  await visitor.goto(BASE)
+  await visitor.getByRole('button', { name: 'Forgot your password?' }).click()
+  await visitor.getByLabel('Email').fill(`ella-${RUN}@e2e.example`)
+  await visitor.getByRole('button', { name: 'Email me a link' }).click()
+  await visitor.getByText(/is on its way/).waitFor({ timeout: 10000 })
+  const fresh = mails().filter((f) => !before.has(f))
+  const mailText = fresh.map((f) => readFileSync(f, 'utf8')).join('\n').replace(/=\r?\n/g, '')
+  const link = mailText.match(/\/reset\/[A-Za-z0-9_:-]+/)
+  check('the link is emailed (written to the sent_emails folder on this computer)', !!link, `${fresh.length} new email file(s)`)
+  await visitor.goto(BASE + link[0])
+  await visitor.locator('input[type=password]').first().waitFor({ timeout: 10000 })
+  await visitor.locator('input[type=password]').nth(0).fill('fresh-horse-battery-4')
+  await visitor.locator('input[type=password]').nth(1).fill('fresh-horse-battery-4')
+  await visitor.getByRole('button', { name: 'Save new password' }).click()
+  await visitor.getByText(/Your password is changed/).waitFor({ timeout: 10000 })
+  await shot(visitor, 'password-reset-done')
+  await visitor.getByRole('link', { name: 'Go to sign in' }).click()
+  await visitor.getByLabel('Email').fill(`ella-${RUN}@e2e.example`)
+  await visitor.getByLabel('Password').fill('fresh-horse-battery-4')
+  await visitor.getByRole('button', { name: 'Sign in' }).click()
+  await visitor.getByRole('navigation').first().waitFor({ timeout: 15000 })
+  check('the new password signs in', true)
+  await visitor.goto(BASE + link[0])
+  await visitor.getByText(/expired or was already used/).waitFor({ timeout: 10000 })
+  check('the link cannot be used a second time', true)
+  problems.splice(0, problems.length, ...problems.filter((p) => !/401|410/.test(p)))
+
+  check('no errors were logged by the browser on any page', problems.length === 0, problems.join(' | '))
+} catch (e) {
+  failed.push(`stopped: ${e.message.split('\n')[0]}`)
+  console.log(`  FAIL  stopped: ${e.message}`)
+  if (problems.length) console.log(`  browser problems: ${problems.join(' | ')}`)
+} finally {
+  await browser.close()
+}
+console.log(`\n${passed} passed, ${failed.length} failed`)
+for (const f of failed) console.log(`  FAILED: ${f}`)
+process.exit(failed.length ? 1 : 0)

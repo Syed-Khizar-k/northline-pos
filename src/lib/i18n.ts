@@ -1,0 +1,55 @@
+import { useStore } from '../store'
+
+/** Light EN/FR layer for the demo: navigation, POS actions and the guest receipt. */
+const FR: Record<string, string> = {
+  Dashboard: 'Tableau de bord',
+  'Point of Sale': 'Point de vente',
+  'Floor Plan': 'Plan de salle',
+  Orders: 'Commandes',
+  Kitchen: 'Cuisine',
+  Reservations: 'Réservations',
+  Menu: 'Menu',
+  Inventory: 'Inventaire',
+  Guests: 'Clients',
+  Staff: 'Personnel',
+  Attendance: 'Présences',
+  Payroll: 'Paie',
+  Reports: 'Rapports',
+  Settings: 'Paramètres',
+  Service: 'Service',
+  Management: 'Gestion',
+  Team: 'Équipe',
+  Insights: 'Analyses',
+  'Dine-in': 'Sur place',
+  Takeout: 'À emporter',
+  Delivery: 'Livraison',
+  Subtotal: 'Sous-total',
+  Discount: 'Rabais',
+  Total: 'Total',
+  Tip: 'Pourboire',
+  'Send to kitchen': 'Envoyer en cuisine',
+  Pay: 'Payer',
+  'Search menu…': 'Rechercher au menu…',
+  All: 'Tout',
+  Popular: 'Populaires',
+  'Current order': 'Commande en cours',
+  'No items yet': 'Aucun article',
+  'Tap a menu item to start the order.': 'Touchez un article pour commencer.',
+  Guests_count: 'Couverts',
+  Table: 'Table',
+  'Sign out': 'Se déconnecter',
+  'Cash rounding': 'Arrondissement (comptant)',
+  'Amount paid': 'Montant payé',
+  'Thank you': 'Merci',
+  Server: 'Serveur',
+  Receipt: 'Reçu',
+  'View order': 'Voir la commande',
+  POS: 'Caisse',
+  Tables: 'Tables',
+  Home: 'Accueil',
+}
+
+export function useT() {
+  const lang = useStore((s) => s.lang)
+  return (s: string) => (lang === 'fr' ? (FR[s] ?? s) : s === 'Guests_count' ? 'Guests' : s)
+}

@@ -2,7 +2,9 @@ import { CheckCircle, CookingPot, ForkKnife, HourglassMedium, LockKey, MapPin, M
 import clsx from 'clsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { Dish } from '../components/Dish'
 import { Button, Field, Input, Modal } from '../components/ui'
+import { photoUrl } from '../lib/api'
 import { APP_NAME } from '../config'
 import { ApiError, request } from '../lib/api'
 import { money, round2 } from '../lib/format'
@@ -22,6 +24,7 @@ interface Item {
   category: string
   price: number
   emoji: string
+  photo?: string | null
   taxClass: TaxClass
   description: string
   modifierGroups: string[]
@@ -396,9 +399,7 @@ export default function GuestOrder() {
                         onClick={() => tap(m)}
                         className={clsx('flex w-full items-start gap-3 px-3.5 py-3 text-left transition-colors', m.available && canOrder && 'hover:bg-surface-2', !m.available && 'opacity-50')}
                       >
-                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-xl leading-none" aria-hidden>
-                          {m.emoji || m.name[0]}
-                        </span>
+                        <Dish item={m} className={clsx('rounded-xl text-xl', m.photo ? 'h-20 w-20' : 'h-11 w-11 bg-surface-2')} />
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline justify-between gap-3">
                             <span className="text-[15px] leading-snug font-semibold">{m.name}</span>
@@ -655,6 +656,7 @@ function Options({ item, groups: all, onAdd, onClose }: { item: Item; groups: Mo
         </>
       }
     >
+      {item.photo && <img src={photoUrl(item.photo)} alt={item.name} className="mb-4 aspect-[4/3] w-full rounded-xl bg-surface-2 object-cover" />}
       {item.allergens.length > 0 && (
         <p className="mb-4 flex items-start gap-2 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">
           <Warning size={16} weight="fill" className="mt-0.5 shrink-0" />

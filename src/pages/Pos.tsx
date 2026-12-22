@@ -1,6 +1,7 @@
 import { Armchair, ArrowLeft, Bag, CaretDown, Check, ForkKnife, MagnifyingGlass, Minus, Moped, NotePencil, PaperPlaneTilt, PencilSimple, Percent, Plus, Receipt as ReceiptIcon, Trash, UserCircle, UserPlus, Warning, X } from '@phosphor-icons/react'
 import clsx from 'clsx'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { Dish } from '../components/Dish'
 import { PaymentModal } from '../components/Payment'
 import { Badge, Button, Empty, Input, Modal, Segmented } from '../components/ui'
 import { uuid } from '../lib/api'
@@ -57,9 +58,7 @@ const MenuTile = memo(function MenuTile({ item, count, legalAge, onPick }: { ite
       )}
     >
       <span className="flex items-start justify-between gap-2">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xl leading-none" style={{ background: tint(item.category) }} aria-hidden>
-          {item.emoji || item.name[0]}
-        </span>
+        <Dish item={item} className={clsx('rounded-lg text-xl', item.photo ? 'h-16 w-16' : 'h-10 w-10')} style={{ background: tint(item.category) }} />
         {count > 0 ? (
           <span className="tnum flex h-6 min-w-6 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-bold text-on-brand">{count}</span>
         ) : (
@@ -558,9 +557,7 @@ export default function Pos() {
                 const item = menu.find((m) => m.id === l.itemId)
                 return (
                   <li key={l.id} className={clsx('flex gap-3 px-3 py-3 sm:px-4', l.sent && 'bg-surface-2/50')}>
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-lg leading-none" style={{ background: tint(item?.category ?? '') }} aria-hidden>
-                      {l.emoji || l.name[0]}
-                    </span>
+                    <Dish item={{ name: l.name, emoji: l.emoji, photo: item?.photo }} className="h-9 w-9 rounded-lg text-lg" style={{ background: tint(item?.category ?? '') }} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-3">
                         <p className="text-sm leading-snug font-medium">
@@ -730,9 +727,7 @@ function ModifierModal({ item, line, onClose }: { item: MenuItem; line?: OrderLi
       onClose={onClose}
       title={
         <span className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-lg leading-none" style={{ background: tint(item.category) }} aria-hidden>
-            {item.emoji || item.name[0]}
-          </span>
+          <Dish item={item} className="h-9 w-9 rounded-lg text-lg" style={{ background: tint(item.category) }} />
           {item.name}
         </span>
       }

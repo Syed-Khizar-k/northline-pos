@@ -1,10 +1,12 @@
-import { ListDashes, MagnifyingGlass, PencilSimple, Plus, SlidersHorizontal, Star, Trash } from '@phosphor-icons/react'
-import { useMemo, useState } from 'react'
+import { Camera, ListDashes, MagnifyingGlass, PencilSimple, Plus, SlidersHorizontal, Star, Trash } from '@phosphor-icons/react'
+import { useMemo, useRef, useState } from 'react'
 import { Badge, Button, Field, IconButton, Input, Modal, Page, PageHeader, Select, Switch, TableCard, td, th, tr } from '../components/ui'
 import { STATIONS } from '../config'
+import { Dish } from '../components/Dish'
 import { CategoriesModal, OptionsModal } from '../components/MenuSetup'
 import { confirm } from '../lib/confirm'
-import { uuid } from '../lib/api'
+import { photoUrl, uuid } from '../lib/api'
+import { shrinkPhoto } from '../lib/image'
 import { money, pct, ratio } from '../lib/format'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store'
@@ -41,6 +43,22 @@ export default function Menu() {
   const [cat, setCat] = useState('All')
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<MenuItem | null>(null)
+  // a picture chosen in the editor, not yet saved
+  const [pic, setPic] = useState<string | null>(null)
+  const [reading, setReading] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const openEdit = (m: MenuItem) => {
+    setPic(null)
+    setEdit(m)
+  }
+  const choosePhoto = async (file: File | undefined) => {
+    if (!file) return
+    setReading(true)
+    const data = await shrinkPhoto(file)
+    setReading(false)
+    if (data) setPic(data)
+    else toast('That file could not be used — choose a JPEG or PNG photo', 'error')
+  }
 
   const list = useMemo(
     () => menu.filter((m) => (cat === 'All' || m.category === cat) && m.name.toLowerCase().includes(q.toLowerCase())),
@@ -68,7 +86,7 @@ export default function Menu() {
         <Button onClick={() => setSetup('options')}>
           <SlidersHorizontal size={16} /> Options
         </Button>
-        <Button variant="primary" onClick={() => setEdit(blank(cat !== 'All' ? cat : (categories[0] ?? '')))}>
+        <Button variant="primary" onClick={() => openEdit(blank(cat !== 'All' ? cat : (categories[0] ?? '')))}>
           <Plus size={16} weight="bold" /> Add item
         </Button>
       </PageHeader>
@@ -94,13 +112,18 @@ export default function Menu() {
                 return (
                   <tr key={m.id} className={tr}>
                     <td className={td}>
-                      <p className="flex flex-wrap items-center gap-x-1.5 font-medium">
-                        {m.name}
-                        {m.popular && <Star size={13} weight="fill" className="text-[#f2a600]" aria-label="Popular" />}
-                        {m.dietary.length > 0 && <span className="text-xs font-normal text-ink-2">{m.dietary.join(' · ')}</span>}
-                      </p>
-                      <p className="hidden max-w-[340px] truncate text-xs text-ink-2 sm:block">{m.description}</p>
-                      <p className="text-xs text-ink-2 lg:hidden">{m.category}</p>
+                      <div className="flex items-center gap-3">
+                        <Dish item={m} className="h-11 w-11 rounded-lg bg-surface-2 text-xl" />
+                        <div className="min-w-0">
+                          <p className="flex flex-wrap items-center gap-x-1.5 font-medium">
+                            {m.name}
+                            {m.popular && <Star size={13} weight="fill" className="text-[#f2a600]" aria-label="Popular" />}
+                            {m.dietary.length > 0 && <span className="text-xs font-normal text-ink-2">{m.dietary.join(' · ')}</span>}
+                          </p>
+                          <p className="hidden max-w-[340px] truncate text-xs text-ink-2 sm:block">{m.description}</p>
+                          <p className="text-xs text-ink-2 lg:hidden">{m.category}</p>
+                        </div>
+                      </div>
                     </td>
                     <td className={`${td} hidden text-ink-2 lg:table-cell`}>{m.category}</td>
                     <td className={`${td} hidden text-ink-2 xl:table-cell`}>{m.station}</td>
@@ -121,7 +144,7 @@ export default function Menu() {
                       />
                     </td>
                     <td className={`${td} !px-1`}>
-                      <IconButton label="Edit item" onClick={() => setEdit(m)}>
+                      <IconButton label="Edit item" onClick={() => openEdit(m)}>
                         <PencilSimple size={17} />
                       </IconButton>
                     </td>
@@ -159,7 +182,7 @@ export default function Menu() {
                 variant="primary"
                 disabled={!edit.name.trim() || !(edit.price > 0) || !(edit.cost >= 0) || !categories.includes(edit.category)}
                 onClick={() => {
-                  upsertMenuItem(edit)
+                  upsertMenuItem(edit, pic ?? undefined)
                   toast(`${edit.name} saved`)
                   setEdit(null)
                 }}
@@ -179,6 +202,32 @@ export default function Menu() {
             <Field label="Description" className="col-span-2">
               <Input value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
             </Field>
+            <div className="col-span-2">
+              <p className="mb-1.5 text-[13px] font-medium text-ink-2">Photo</p>
+              <div className="flex items-center gap-4">
+                {pic || edit.photo ? (
+                  <img src={pic ?? photoUrl(edit.photo!)} alt={`Photo of ${edit.name || 'the item'}`} className="h-24 w-32 shrink-0 rounded-xl bg-surface-2 object-cover" />
+                ) : (
+                  <span className="flex h-24 w-32 shrink-0 items-center justify-center rounded-xl border border-dashed border-line text-ink-3">
+                    <Camera size={26} />
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <input ref={fileRef} type="file" accept="image/*" aria-label="Photo file" className="hidden" onChange={(e) => { void choosePhoto(e.target.files?.[0]); e.target.value = '' }} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={reading} onClick={() => fileRef.current?.click()}>
+                      <Camera size={15} /> {reading ? 'Reading…' : pic || edit.photo ? 'Change photo' : 'Add photo'}
+                    </Button>
+                    {(pic || edit.photo) && (
+                      <Button size="sm" onClick={() => { setPic(null); setEdit({ ...edit, photo: null }) }}>
+                        <Trash size={15} /> Remove
+                      </Button>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-xs text-ink-3">A real photo of the dish, shown on the till and to guests ordering from their phone. Any photo from a phone or computer works; it is resized for you. Without one, the icon is shown.</p>
+                </div>
+              </div>
+            </div>
             <Field label="Category">
               <Select value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>
                 {categories.map((c) => (

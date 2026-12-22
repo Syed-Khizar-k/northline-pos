@@ -1,16 +1,17 @@
 import { ArrowsClockwise, CheckCircle, Copy, Flask, LockKeyOpen, PlugsConnected } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { can } from '../config'
-import { ApiError, request } from '../lib/api'
+import { ApiError, request, uuid } from '../lib/api'
 import { confirm } from '../lib/confirm'
 import { drawerConfig, drawerSupport, openDrawer, pairDrawer, readerId, saveDrawerConfig, setReaderId } from '../lib/drawer'
 import type { DrawerConfig } from '../lib/drawer'
+import { safeStorage } from '../lib/platform'
 import { copyText } from '../lib/share'
 import { useCurrentUser, useStore } from '../store'
 import type { ServerData } from '../store'
 import type { ChannelInfo, Settings } from '../types'
-import { Badge, Button, Card, Field, Input, Select, Switch } from './ui'
+import { Badge, Button, Card, Field, Input, Modal, Select, Switch } from './ui'
 
 function Block({ title, sub, children }: { title: string; sub: ReactNode; children: ReactNode }) {
   return (
@@ -145,28 +146,135 @@ type Reader = NonNullable<ServerData['readers']>[number]
 type Mode = Settings['terminal']['mode']
 
 /** Processors the server talks to directly. Any other machine is attached through the bridge. */
-const PROCESSORS: Record<'stripe' | 'square', { name: string; keyLabel: string; placeholder: string; hint: string; readers: string }> = {
+const PROCESSORS: Record<'stripe' | 'square' | 'clover', { name: string; keyLabel: string; placeholder: string; hint: string; readers: string; find: string }> = {
   stripe: {
     name: 'Stripe',
     keyLabel: 'Stripe secret key',
     placeholder: 'sk_test_… or rk_live_…',
     hint: 'Stripe dashboard → Developers → API keys. A restricted key with write access to Terminal, PaymentIntents and Refunds is safest. Start with a test key.',
     readers: 'Readers are registered in the Stripe dashboard under Terminal.',
+    find: 'Find readers',
   },
   square: {
     name: 'Square',
     keyLabel: 'Square access token',
     placeholder: 'EAAA…',
     hint: 'Square developer dashboard → your application → Credentials. It needs the payments, refunds and devices permissions.',
-    readers: 'Pair each Square Terminal with a device code from the Square dashboard (Devices → Terminal API).',
+    readers: 'A Square Terminal is paired here with "Pair a Square Terminal" — a code from the Square dashboard does not work for this.',
+    find: 'Find readers',
+  },
+  clover: {
+    name: 'Clover',
+    keyLabel: '',
+    placeholder: '',
+    hint: '',
+    readers: 'The machine must have the "Cloud Pay Display" app open and be connected to the internet.',
+    find: 'Find machines',
   },
 }
+/** Kept while the owner is away signing in at Clover, so that only a connection started here is finished here. */
+const CLOVER_FLAG = 'nl-clover-connect'
 const ABOUT: Record<Mode, string> = {
   standalone: 'Works with every card machine from every bank or processor, with nothing to set up. The cashier keys the amount on the machine, then confirms on the till that it was approved.',
   stripe: 'The till sends the exact amount to a Stripe Terminal reader, and the payment is recorded only when Stripe approves it. Refunds go back to the card.',
   square: 'The till sends the exact amount to a Square Terminal, and the payment is recorded only when Square approves it. Refunds go back to the card.',
-  bridge: 'For any other machine (Moneris, Global Payments, Clover, PAX, Ingenico, Verifone…). A small adapter program on a computer in the restaurant takes each payment from the till, drives the machine, and reports the result.',
+  clover: 'The till sends the exact amount to a Clover Flex, Mini or Compact over the internet — no cable. The payment is recorded only when Clover approves it. Refunds go back through the machine.',
+  bridge: 'For any other machine (Moneris, Global Payments, PAX, Ingenico, Verifone…). A small adapter program on a computer in the restaurant takes each payment from the till, drives the machine, and reports the result.',
   simulated: 'For training and demos only: the "terminal" approves every payment after three seconds. No card is charged.',
+}
+
+/** What Square says about a pairing code. */
+type Pairing = { id: string; code: string; pairBy: string; location: string }
+type PairState = { status: 'waiting' | 'paired' | 'expired'; reader?: string; label?: string }
+
+/**
+ * Pairs a Square Terminal: a code is made through Square (one from the Square dashboard does not
+ * work), the owner types it on the terminal within five minutes, and this window notices by itself.
+ */
+function SquarePair({ onClose, onPaired }: { onClose: () => void; onPaired: (id: string, label: string) => void }) {
+  const [name, setName] = useState('Front till')
+  const [made, setMade] = useState<Pairing | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [expired, setExpired] = useState(false)
+  const [left, setLeft] = useState(300)
+
+  const make = async () => {
+    setBusy(true)
+    setError(null)
+    setExpired(false)
+    try {
+      const d = await request<{ pairing: Pairing }>('POST', 'terminal/square/pair', { name: name.trim() || 'Till' })
+      setLeft(300)
+      setMade(d.pairing)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Something went wrong')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // while a code is showing: count down, and ask every three seconds whether the terminal has been paired
+  useEffect(() => {
+    if (!made || expired) return
+    let stop = false
+    const end = Date.parse(made.pairBy) || Date.now() + 300000
+    const tick = setInterval(() => {
+      const s = Math.max(0, Math.round((end - Date.now()) / 1000))
+      setLeft(s)
+      if (s === 0) setExpired(true)
+    }, 1000)
+    const ask = setInterval(async () => {
+      try {
+        const d = await request<{ pairing: PairState }>('GET', `terminal/square/pair/${encodeURIComponent(made.id)}`)
+        if (stop) return
+        if (d.pairing.status === 'paired' && d.pairing.reader) onPaired(d.pairing.reader, d.pairing.label || name.trim() || 'Square Terminal')
+        else if (d.pairing.status === 'expired') setExpired(true)
+      } catch {
+        // a dropped connection: the next ask tries again
+      }
+    }, 3000)
+    return () => {
+      stop = true
+      clearInterval(tick)
+      clearInterval(ask)
+    }
+    // `name` and `onPaired` are read when the answer arrives; the timers follow the code only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [made, expired])
+
+  return (
+    <Modal open onClose={onClose} title="Pair a Square Terminal" sub="Do this once for each terminal. It stays paired until someone signs it out." width={520} footer={<Button onClick={onClose}>Close</Button>}>
+      <ol className="list-decimal space-y-1.5 pl-5 text-[13px] text-ink-2">
+        <li>Switch the terminal on and connect it to Wi-Fi. If it is signed in, sign it out first (Settings → Sign out).</li>
+        <li>On its sign-in screen, choose the <b>device code</b> option.</li>
+        <li>Type the code shown below.</li>
+      </ol>
+      {!made || expired ? (
+        <div className="mt-4">
+          {expired && <p className="mb-3 rounded-xl bg-warn-soft px-3.5 py-2.5 text-[13px] font-medium text-warn">That code ran out before it was used. Make a new one.</p>}
+          <Field label="Name for this terminal" hint="Shown in the list of readers, so each till can pick its own.">
+            <Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Front till" />
+          </Field>
+          <Button variant="primary" className="mt-3" disabled={busy} onClick={() => void make()}>
+            <PlugsConnected size={16} /> {busy ? 'Asking Square…' : expired ? 'Get a new code' : 'Get pairing code'}
+          </Button>
+        </div>
+      ) : (
+        <div className="mt-4 rounded-xl bg-surface-2 p-4 text-center">
+          <p className="text-xs font-medium tracking-wide text-ink-3 uppercase">Type this on the terminal</p>
+          <p className="tnum mt-1 text-4xl font-bold tracking-[0.3em] text-ink" aria-label={`Pairing code ${made.code.split('').join(' ')}`}>
+            {made.code}
+          </p>
+          <p className="mt-2 text-[13px] text-ink-2" role="status">
+            Waiting for the terminal… the code works for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} more.
+            {made.location && <span className="block text-xs text-ink-3">Square location: {made.location}</span>}
+          </p>
+        </div>
+      )}
+      {error && <p role="alert" className="mt-3 text-[13px] font-medium text-bad">{error}</p>}
+    </Modal>
+  )
 }
 
 export function CardTerminal() {
@@ -181,11 +289,49 @@ export function CardTerminal() {
   const [error, setError] = useState<string | null>(null)
   const [readers, setReaders] = useState<Reader[] | null>(null)
   const [reader, setReader] = useState(readerId)
+  const [pairing, setPairing] = useState(false)
   const editable = can(user?.role, 'manageSettings')
-  const processor = mode === 'stripe' || mode === 'square' ? PROCESSORS[mode] : null
-  const mine = mode === 'stripe' || mode === 'square' ? held?.[mode] : undefined
+  const direct = mode === 'stripe' || mode === 'square' || mode === 'clover'
+  const processor = direct ? PROCESSORS[mode] : null
+  const mine = direct ? held?.[mode] : undefined
+  const clover = useStore((s) => s.connections?.clover)
+  const blockRef = useRef<HTMLDivElement>(null)
 
-  const connect = async (provider: 'stripe' | 'square' | 'bridge', body: { key?: string; sandbox?: boolean } | null, done: string) => {
+  // Back from signing in at Clover: the address carries a one-time code, which the server swaps for the connection.
+  useEffect(() => {
+    const q = new URLSearchParams(location.search)
+    const code = q.get('code')
+    const merchantId = q.get('merchant_id')
+    if (!code || !merchantId) return
+    const started = safeStorage.get(CLOVER_FLAG)
+    safeStorage.remove(CLOVER_FLAG)
+    history.replaceState(null, '', location.pathname)
+    void (async () => {
+      // only a connection started from this browser is finished; if Clover hands the marker back, it must match
+      if (!started || (q.get('state') && q.get('state') !== started)) {
+        await Promise.resolve()
+        return setError('That Clover sign-in was not started from this screen — press "Connect Clover" to try again')
+      }
+      const err = await connectTerminal('clover', { code, merchantId })
+      setError(err)
+      if (!err) {
+        updateSettings({ terminal: { mode: 'clover' } })
+        toast('Clover connected — now choose the machine for this till', 'success')
+        setTimeout(() => blockRef.current?.scrollIntoView({ block: 'center' }), 300)
+      }
+    })()
+    // runs once, when the screen opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const signInAtClover = () => {
+    if (!clover?.ready) return
+    const marker = uuid()
+    safeStorage.set(CLOVER_FLAG, marker)
+    const back = `${location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}/settings`
+    location.href = `${clover.authorizeUrl}?${new URLSearchParams({ client_id: clover.appId, redirect_uri: back, response_type: 'code', state: marker })}`
+  }
+
+  const connect = async (provider: 'stripe' | 'square' | 'clover' | 'bridge', body: { key?: string; sandbox?: boolean } | null, done: string) => {
     setBusy(true)
     const err = await connectTerminal(provider, body)
     setBusy(false)
@@ -232,16 +378,36 @@ export function CardTerminal() {
             <option value="standalone">Any card machine — amount keyed by hand</option>
             <option value="stripe">Stripe Terminal — connected to the till</option>
             <option value="square">Square Terminal — connected to the till</option>
+            <option value="clover">Clover — connected to the till, no cable</option>
             <option value="bridge">Another machine — connected through a bridge</option>
             <option value="simulated">Demo terminal (no real payments)</option>
           </Select>
         </Field>
 
-        {processor && (mode === 'stripe' || mode === 'square') && (
+        {processor && direct && (
           <>
-            <div className="sm:col-span-2">
-              {mine?.hasKey ? (
-                <Line label={`${processor.name} account`} sub={mine.live ? 'Live — real cards are charged.' : 'Test mode — only test cards and simulated readers work.'}>
+            <div className="sm:col-span-2" ref={blockRef}>
+              {mode === 'clover' && !mine?.hasKey ? (
+                !clover?.ready ? (
+                  <p className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-[13px] font-medium text-warn">Clover is not switched on for this system yet. Whoever runs the system adds the Clover app details (CLOVER_APP_ID, CLOVER_APP_SECRET, CLOVER_RAID) on the server; then restaurants can connect here.</p>
+                ) : isOwner ? (
+                  <>
+                    <Line label="Clover account" sub="You sign in at Clover and allow this POS to send payments to your machines. Nothing is typed here, and Clover can be disconnected at any time.">
+                      <Button variant="primary" disabled={busy} onClick={signInAtClover}>
+                        <PlugsConnected size={16} /> {busy ? 'Connecting…' : 'Connect Clover'}
+                      </Button>
+                    </Line>
+                    <ol className="mt-3 list-decimal space-y-1 pl-5 text-[13px] text-ink-2">
+                      <li>Press Connect Clover and sign in with the restaurant's Clover account.</li>
+                      <li>On the Clover machine, install and open the <b>Cloud Pay Display</b> app (Clover dashboard → More Tools → search "Cloud Pay Display").</li>
+                      <li>Back here, press Find machines and choose the machine for this till.</li>
+                    </ol>
+                  </>
+                ) : (
+                  <p className="text-[13px] text-ink-2">The owner connects the restaurant's Clover account here.</p>
+                )
+              ) : mine?.hasKey ? (
+                <Line label={`${processor.name} account${mode === 'clover' && clover?.merchant ? ` · ${clover.merchant}` : ''}`} sub={mine.live ? 'Live — real cards are charged.' : 'Test mode — only test cards and simulated readers work.'}>
                   <span className="flex items-center gap-2">
                     <Badge tone={mine.live ? 'good' : 'warn'}>
                       <CheckCircle size={13} weight="fill" /> {mine.live ? 'Connected · live' : 'Connected · test'}
@@ -258,7 +424,7 @@ export function CardTerminal() {
                   <Field label={processor.keyLabel} hint={`${processor.hint} The key is kept on the server and never shown again.`}>
                     <span className="flex gap-2">
                       <Input type="password" autoComplete="off" spellCheck={false} placeholder={processor.placeholder} value={key} onChange={(e) => setKey(e.target.value.trim())} />
-                      <Button variant="primary" disabled={busy || key.length < 20} onClick={() => void connect(mode, { key, sandbox: mode === 'square' && sandbox }, `${processor.name} connected`)}>
+                      <Button variant="primary" disabled={busy || key.length < 20} onClick={() => mode !== 'clover' && void connect(mode, { key, sandbox: mode === 'square' && sandbox }, `${processor.name} connected`)}>
                         <PlugsConnected size={16} /> Connect
                       </Button>
                     </span>
@@ -275,23 +441,36 @@ export function CardTerminal() {
                 <p className="text-[13px] text-ink-2">The owner connects the restaurant's {processor.name} account here.</p>
               )}
             </div>
-            <Field label="Card reader for this device" hint={`Each till sends payments to its own reader. ${processor.readers}`} className="sm:col-span-2">
+            <Field label={mode === 'clover' ? 'Clover machine for this device' : 'Card reader for this device'} hint={`Each till sends payments to its own ${mode === 'clover' ? 'machine' : 'reader'}. ${processor.readers}`} className="sm:col-span-2">
               <span className="flex gap-2">
                 <Select value={reader} onChange={(e) => pick(e.target.value)}>
-                  <option value="">{readers ? 'Choose a reader' : 'No reader chosen'}</option>
+                  <option value="">{readers ? (mode === 'clover' ? 'Choose a machine' : 'Choose a reader') : mode === 'clover' ? 'No machine chosen' : 'No reader chosen'}</option>
                   {!readers?.some((r) => r.id === reader) && reader && <option value={reader}>Saved reader ({reader})</option>}
                   {readers?.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.label} · {r.type.replaceAll('_', ' ')} · {r.status || 'unknown'}
+                      {mode === 'clover' ? r.label : `${r.label} · ${r.type.replaceAll('_', ' ')} · ${r.status || 'unknown'}`}
                     </option>
                   ))}
                 </Select>
                 <Button disabled={busy} onClick={() => void findReaders()}>
-                  Find readers
+                  {processor.find}
                 </Button>
               </span>
             </Field>
-            {readers?.length === 0 && <p className="text-[13px] text-warn sm:col-span-2">No readers are registered on this {processor.name} account yet.</p>}
+            {mode === 'square' && mine?.hasKey && editable && (
+              <div className="sm:col-span-2">
+                {mine.live ? (
+                  <Line label="Add a Square Terminal" sub="Makes a code to type on the terminal's sign-in screen. Do this once for each terminal.">
+                    <Button disabled={busy} onClick={() => setPairing(true)}>
+                      <PlugsConnected size={16} /> Pair a Square Terminal
+                    </Button>
+                  </Line>
+                ) : (
+                  <p className="text-[13px] text-ink-2">Square's test system has no real terminals. Press Find readers to choose one of its test terminals; each acts out one ending (approved, Interac, cancelled, timed out).</p>
+                )}
+              </div>
+            )}
+            {readers?.length === 0 && <p className="text-[13px] text-warn sm:col-span-2">{mode === 'clover' ? 'This Clover account has no machines yet.' : `No readers are registered on this ${processor.name} account yet.`}</p>}
           </>
         )}
 
@@ -338,6 +517,17 @@ export function CardTerminal() {
           </>
         )}
         {error && <p role="alert" className="text-[13px] font-medium text-bad sm:col-span-2">{error}</p>}
+        {pairing && (
+          <SquarePair
+            onClose={() => setPairing(false)}
+            onPaired={(id, label) => {
+              pick(id)
+              setReaders((list) => [{ id, label, status: 'paired', type: 'square_terminal' }, ...(list ?? []).filter((r) => r.id !== id)])
+              setPairing(false)
+              toast(`${label} is paired and chosen for this till`, 'success')
+            }}
+          />
+        )}
       </div>
     </Block>
   )

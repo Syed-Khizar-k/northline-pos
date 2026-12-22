@@ -3,7 +3,7 @@ export type Role = string
 
 /** Every screen of the app; a role lists the ones it may open (src/nav.ts). */
 export type Screen =
-  | 'dashboard' | 'pos' | 'tables' | 'orders' | 'kitchen' | 'reservations' | 'menu' | 'inventory' | 'guests' | 'staff' | 'attendance' | 'payroll' | 'reports' | 'settings' | 'messages'
+  | 'dashboard' | 'pos' | 'tables' | 'orders' | 'kitchen' | 'reservations' | 'menu' | 'qr' | 'inventory' | 'guests' | 'staff' | 'attendance' | 'payroll' | 'reports' | 'settings' | 'messages'
 /** Sensitive actions inside a screen. The server checks the same list. */
 export type Action = 'void' | 'refund' | 'comp' | 'editAttendance' | 'markAttendance' | 'viewAllPay' | 'editMenu' | 'closeDay' | 'manageStaff' | 'manageSettings' | 'resetPasswords' | 'openDrawer'
 
@@ -96,6 +96,8 @@ export interface MenuItem {
   price: number
   cost: number
   emoji: string
+  /** key of the dish's photo, when it has one (see photoUrl) */
+  photo?: string | null
   taxClass: TaxClass
   station: Station
   description: string
@@ -348,9 +350,12 @@ export interface Connections {
   terminal: {
     stripe: { hasKey: boolean; live: boolean }
     square: { hasKey: boolean; live: boolean }
+    clover: { hasKey: boolean; live: boolean }
     /** the key an adapter in the restaurant uses to collect payments; `online` while one is asking */
     bridge: { key: string | null; online: boolean }
   }
+  /** Clover is connected by signing in at Clover: where to send the owner, and whether this system has its Clover app details */
+  clover?: { ready: boolean; appId: string; authorizeUrl: string; merchant: string | null }
 }
 
 export interface WaitlistEntry {
@@ -421,6 +426,6 @@ export interface Settings {
   payrollOn?: { cpp: boolean; ei: boolean; tax: boolean }
   /** payroll deduction figures changed from the built-in tables */
   payrollTax?: import('./lib/deductions').TaxOverrides
-  /** standalone: keyed on the machine by hand · stripe, square: sent to that processor's reader · bridge: any other machine, through an adapter · simulated: demo */
-  terminal: { mode: 'standalone' | 'stripe' | 'square' | 'bridge' | 'simulated' }
+  /** standalone: keyed on the machine by hand · stripe, square, clover: sent to that processor's machine · bridge: any other machine, through an adapter · simulated: demo */
+  terminal: { mode: 'standalone' | 'stripe' | 'square' | 'clover' | 'bridge' | 'simulated' }
 }

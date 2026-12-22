@@ -22,6 +22,7 @@ const Messages = lazyPage(() => import('./pages/Messages'))
 const Orders = lazyPage(() => import('./pages/Orders'))
 const Payroll = lazyPage(() => import('./pages/Payroll'))
 const Platform = lazyPage(() => import('./pages/Platform'))
+const QrCodes = lazyPage(() => import('./pages/QrCodes'))
 const Reports = lazyPage(() => import('./pages/Reports'))
 const Reservations = lazyPage(() => import('./pages/Reservations'))
 const Settings = lazyPage(() => import('./pages/Settings'))
@@ -36,6 +37,7 @@ const PAGES: Record<string, React.ReactNode> = {
   '/kitchen': <Kitchen />,
   '/reservations': <Reservations />,
   '/menu': <Menu />,
+  '/qr': <QrCodes />,
   '/inventory': <Inventory />,
   '/guests': <Guests />,
   '/staff': <Staff />,

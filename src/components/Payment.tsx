@@ -219,7 +219,8 @@ function PaymentFlow({ order, onClose }: { order: Order; onClose: () => void }) 
           d = await request<ServerData>('GET', `terminal/charges/${chargeId.current}`)
         } catch (e) {
           // a dropped connection does not mean the card failed: keep asking until the processor answers
-          if (!(e instanceof ApiError) || e.status !== 0) throw e
+          // (nor does a gateway that gave up on a long wait at the card machine)
+          if (!(e instanceof ApiError) || (e.status !== 0 && e.status < 502)) throw e
         }
       }
       if (d.charge!.status === 'succeeded') {

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { CardTerminal, CashDrawer, DeliveryApps } from '../components/Connections'
-import { GuestOrderingSettings } from '../components/GuestOrdering'
+import { QrCode } from '@phosphor-icons/react'
+import { Link } from 'react-router-dom'
 import { Button, Card, Field, Input, Page, PageHeader, Segmented, Select, Switch } from '../components/ui'
 import { TAX_YEAR } from '../data/payrollTax'
 import { ratesFor, type TaxOverrides } from '../lib/deductions'
@@ -187,7 +188,11 @@ export default function Settings() {
           </Field>
         </Section>
 
-        <GuestOrderingSettings />
+        <Section title="QR codes & online ordering" sub="Table QR codes, today's code, the menu link and takeout hours now have their own screen.">
+          <Link to="/qr" className="inline-flex h-10 items-center gap-2 justify-self-start rounded-lg bg-surface-2 px-3.5 text-sm font-semibold text-ink hover:bg-surface-3">
+            <QrCode size={17} /> Open QR Codes
+          </Link>
+        </Section>
         <DeliveryApps />
         <CardTerminal />
         <CashDrawer />

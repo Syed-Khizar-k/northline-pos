@@ -15,6 +15,9 @@ export function setToken(t: string | null) {
   else safeStorage.remove(TOKEN_KEY)
 }
 
+/** Where a dish photo is served from. The address never changes for a given picture, so it caches well. */
+export const photoUrl = (key: string) => `${BASE}/public/photo/${encodeURIComponent(key)}`
+
 export class ApiError extends Error {
   status: number
   code: string

@@ -16,6 +16,7 @@ const ABOUT: Record<Screen, string> = {
   kitchen: 'Tickets arrive here the moment an order is sent. Tap a ticket to start it, and again when the food is ready to go out.',
   reservations: 'Bookings and the waitlist. Add a reservation, and seat the party when they arrive.',
   menu: 'Dishes, prices and options. Mark an item sold out here and it is blocked on every till at once.',
+  qr: 'The QR code for every table, ready to print, and the menu link for takeout orders.',
   inventory: 'Stock on hand against par levels. Update counts as you use or receive items, and add new items to track.',
   guests: 'Guest profiles: visits, spend and notes such as allergies or favourite tables.',
   staff: 'The team, their roles and contact details.',

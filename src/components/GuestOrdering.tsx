@@ -10,7 +10,7 @@ import { copyText, isLocalAddress, menuLink, tableLink } from '../lib/share'
 import { calcTotals, taxCode } from '../lib/tax'
 import { useCurrentUser, useStore } from '../store'
 import type { Ordering, WebOrder } from '../types'
-import { Badge, Button, Card, Field, Input, Modal, Select, Switch } from './ui'
+import { Badge, Button, Card, Field, Input, Select, Switch } from './ui'
 
 const localDay = () => {
   const d = new Date()
@@ -111,7 +111,7 @@ export function WaitingOrders() {
   )
 }
 
-/** Settings: QR codes on the tables, the checks that stop a photo of one being used, and the menu link. */
+/** The QR Codes screen: the code for every table, the checks that stop a photo of one being used, and the menu link. */
 export function GuestOrderingSettings() {
   const o = useStore((s) => s.settings.ordering)
   const tables = useStore((s) => s.tables)
@@ -120,7 +120,6 @@ export function GuestOrderingSettings() {
   const code = useStore((s) => s.tableCode)
   const user = useCurrentUser()
   const { updateSettings, newTableCode, newMenuLink, newTableQr, toast } = useStore.getState()
-  const [codes, setCodes] = useState(false)
   const [locating, setLocating] = useState(false)
   const editable = can(user?.role, 'manageSettings')
   const set = (p: Partial<Ordering>) => updateSettings({ ordering: { ...useStore.getState().settings.ordering, ...p } })
@@ -195,9 +194,6 @@ export function GuestOrderingSettings() {
           <Button variant="primary" onClick={print} disabled={!withQr.length}>
             <Printer size={16} /> Print all {withQr.length} codes
           </Button>
-          <Button onClick={() => setCodes(true)} disabled={!withQr.length}>
-            <QrCode size={16} /> See each table's code
-          </Button>
           {o.qr && o.requireCode && code && (
             <span className="ml-auto inline-flex items-center gap-2 text-[13px] text-ink-2">
               Today's code <b className="tnum rounded-md bg-brand-soft px-2 py-1 text-base tracking-widest text-brand">{code}</b>
@@ -252,6 +248,46 @@ export function GuestOrderingSettings() {
                 ))}
               </Select>
             </Field>
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-[15px] font-semibold">Each table's code</h3>
+            <p className="mt-0.5 text-[13px] text-ink-2">Each code belongs to one table and stays the same. Print one, or replace it only if its print is lost or is being misused. A table added on the Floor Plan gets its code here by itself.</p>
+          </div>
+          <Button variant="primary" onClick={print} disabled={!withQr.length}>
+            <Printer size={16} /> Print all {withQr.length} codes
+          </Button>
+        </div>
+        {withQr.length === 0 ? (
+          <p className="mt-4 text-[13px] text-ink-2">There are no tables yet. Add them on the Floor Plan and their codes appear here.</p>
+        ) : (
+          <div className="mt-4">
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {withQr.map((t) => (
+            <li key={t.id} className="rounded-xl border border-line p-3 text-center">
+              <p className="text-sm font-semibold">Table {t.name}</p>
+              <p className="text-xs text-ink-3">{t.zone}</p>
+              <div className="mx-auto my-2 w-full max-w-[170px] rounded-lg bg-white p-1" dangerouslySetInnerHTML={{ __html: qrSvg(tableLink(t.qr!)) }} />
+              <div className="flex justify-center gap-3 text-[13px] font-semibold">
+                <button className="text-brand hover:underline" onClick={() => !printQrCards(name, [{ title: `Table ${t.name}`, sub: 'Scan to see the menu and order', link: tableLink(t.qr!) }]) && toast('Allow pop-ups for this page to print', 'error')}>
+                  Print
+                </button>
+                <button className="text-ink-2 hover:underline" onClick={() => window.open(tableLink(t.qr!), '_blank', 'noopener')}>
+                  Open
+                </button>
+                {editable && (
+                  <button className="text-bad hover:underline" onClick={() => void replaceQr(t.id)}>
+                    Replace
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
           </div>
         )}
       </Card>
@@ -352,30 +388,6 @@ export function GuestOrderingSettings() {
         )}
       </Card>
 
-      <Modal open={codes} onClose={() => setCodes(false)} title="Table QR codes" sub="Each code belongs to one table and stays the same. Replace one only if its print is lost or is being misused." width={760} footer={<Button variant="primary" onClick={print}><Printer size={16} /> Print all</Button>}>
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {withQr.map((t) => (
-            <li key={t.id} className="rounded-xl border border-line p-3 text-center">
-              <p className="text-sm font-semibold">Table {t.name}</p>
-              <p className="text-xs text-ink-3">{t.zone}</p>
-              <div className="mx-auto my-2 w-full max-w-[150px] rounded-lg bg-white p-1" dangerouslySetInnerHTML={{ __html: qrSvg(tableLink(t.qr!)) }} />
-              <div className="flex justify-center gap-3 text-[13px] font-semibold">
-                <button className="text-brand hover:underline" onClick={() => !printQrCards(name, [{ title: `Table ${t.name}`, sub: 'Scan to see the menu and order', link: tableLink(t.qr!) }]) && toast('Allow pop-ups for this page to print', 'error')}>
-                  Print
-                </button>
-                <button className="text-ink-2 hover:underline" onClick={() => window.open(tableLink(t.qr!), '_blank', 'noopener')}>
-                  Open
-                </button>
-                {editable && (
-                  <button className="text-bad hover:underline" onClick={() => void replaceQr(t.id)}>
-                    Replace
-                  </button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Modal>
     </>
   )
 }

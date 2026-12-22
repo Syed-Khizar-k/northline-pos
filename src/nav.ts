@@ -1,4 +1,4 @@
-import { Armchair, BookOpenText, CalendarCheck, CashRegister, ChartLineUp, ChatCircleText, Clock, CookingPot, GearSix, IdentificationBadge, Money, Package, Receipt, SquaresFour, UsersThree } from '@phosphor-icons/react'
+import { Armchair, BookOpenText, CalendarCheck, CashRegister, ChartLineUp, ChatCircleText, Clock, CookingPot, GearSix, IdentificationBadge, Money, Package, QrCode, Receipt, SquaresFour, UsersThree } from '@phosphor-icons/react'
 import type { Icon } from '@phosphor-icons/react'
 import type { Screen } from './types'
 
@@ -22,6 +22,7 @@ export const NAV: { group: string; items: { to: string; screen: Screen; label: s
     group: 'Management',
     items: [
       { to: '/menu', screen: 'menu', label: 'Menu', icon: BookOpenText },
+      { to: '/qr', screen: 'qr', label: 'QR Codes', icon: QrCode },
       { to: '/inventory', screen: 'inventory', label: 'Inventory', icon: Package },
       { to: '/guests', screen: 'guests', label: 'Guests', icon: UsersThree },
     ],

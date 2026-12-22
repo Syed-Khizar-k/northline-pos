@@ -269,7 +269,8 @@ interface State extends ReturnType<typeof emptyData> {
   /** one order per supplier; resolves to the orders made, or null when refused */
   createPurchaseOrders: (orders: { supplier: string; email: string; note: string; lines: { itemId: string; qty: number }[] }[]) => Promise<PurchaseOrder[] | null>
   purchaseOrderAction: (id: string, action: 'receive' | 'cancel', received?: Record<string, number>) => Promise<boolean>
-  upsertMenuItem: (item: MenuItem) => void
+  /** `photoData` is a new picture for the item, as a data URL */
+  upsertMenuItem: (item: MenuItem, photoData?: string) => void
   removeMenuItem: (id: string) => Promise<boolean>
   /** the whole category list in order; `was` is a category's name before it was renamed */
   saveCategories: (list: { name: string; was?: string }[]) => Promise<boolean>
@@ -294,7 +295,7 @@ interface State extends ReturnType<typeof emptyData> {
   /** Replace one table's QR code: the old print stops working. */
   newTableQr: (tableId: string) => Promise<boolean>
   /** Connect a card processor, or make a bridge key (null disconnects). Resolves with an error message, or null when it worked. */
-  connectTerminal: (provider: 'stripe' | 'square' | 'bridge', body: { key?: string; sandbox?: boolean } | null) => Promise<string | null>
+  connectTerminal: (provider: 'stripe' | 'square' | 'clover' | 'bridge', body: { key?: string; sandbox?: boolean; code?: string; merchantId?: string } | null) => Promise<string | null>
   seatReservation: (id: string) => 'ok' | 'busy'
   addReservation: (r: Reservation) => void
   removeWaitlist: (id: string) => void
@@ -773,9 +774,9 @@ export const useStore = create<State>()((set, get) => ({
   saveTable: (t) => confirmed('PUT', `tables/${encodeURIComponent(t.name)}`, { seats: t.seats, zone: t.zone, shape: t.shape }),
   removeTable: (id) => confirmed('DELETE', `tables/${encodeURIComponent(id)}`),
 
-  upsertMenuItem: (item) => {
+  upsertMenuItem: (item, photoData) => {
     set((s) => ({ menu: s.menu.some((m) => m.id === item.id) ? s.menu.map((m) => (m.id === item.id ? item : m)) : [...s.menu, item] }))
-    void send('PUT', `menu/${item.id}`, item)
+    void send('PUT', `menu/${item.id}`, photoData ? { ...item, photoData } : item)
   },
   createPurchaseOrders: async (orders) => {
     const before = new Set(get().purchaseOrders.map((p) => p.id))

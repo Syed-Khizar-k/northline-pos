@@ -58,7 +58,7 @@ try {
   check('a restaurant signs up through the form and lands in the app', true)
   const token = await staff.evaluate(() => localStorage.getItem('nl-token'))
 
-  for (const path of ['/', '/pos', '/tables', '/orders', '/kitchen', '/reservations', '/menu', '/inventory', '/guests', '/staff', '/attendance', '/payroll', '/messages', '/reports', '/settings']) {
+  for (const path of ['/', '/pos', '/tables', '/orders', '/kitchen', '/reservations', '/menu', '/qr', '/inventory', '/guests', '/staff', '/attendance', '/payroll', '/messages', '/reports', '/settings']) {
     const before = problems.length
     await staff.goto(BASE + path)
     await staff.getByRole('navigation').first().waitFor({ timeout: 15000 })
@@ -81,9 +81,12 @@ try {
   check('an order rung on the till reaches the server', boot.orders.length === 1 && boot.orders[0].lines[0].name === 'Classic Poutine', JSON.stringify(boot.orders.map((o) => o.lines.map((l) => l.name))))
   await shot(staff, 'pos')
 
-  // ---- settings: switch QR ordering on in the real settings screen ----------------------------
+  // ---- the QR Codes screen: switch QR ordering on with the real switches -----------------------
   console.log('\nQR ordering set-up')
   await staff.goto(`${BASE}/settings`)
+  await staff.getByRole('link', { name: 'Open QR Codes' }).click()
+  await staff.getByRole('heading', { name: 'QR Codes', exact: true }).waitFor({ timeout: 10000 })
+  check('Settings points to the QR Codes screen', new URL(staff.url()).pathname === '/qr')
   await staff.getByRole('heading', { name: 'QR codes on the tables' }).scrollIntoViewIfNeeded()
   boot = await api('GET', 'bootstrap', null, token)
   check('a new restaurant takes guest orders from the start', boot.settings.ordering.qr && boot.settings.ordering.takeout && !!boot.tableCode)
@@ -93,16 +96,15 @@ try {
     await staff.waitForTimeout(700)
   }
   boot = await api('GET', 'bootstrap', null, token)
-  check('the switches in Settings turn guest ordering off', !boot.settings.ordering.qr && !boot.settings.ordering.takeout)
+  check('the switches on the QR Codes screen turn guest ordering off', !boot.settings.ordering.qr && !boot.settings.ordering.takeout)
   await staff.getByRole('button', { name: 'Switch it on' }).first().click()
   await staff.waitForTimeout(700)
   await staff.getByRole('button', { name: 'Switch it on' }).first().click()
   await staff.waitForTimeout(1500)
   boot = await api('GET', 'bootstrap', null, token)
   check('and back on', boot.settings.ordering.qr && boot.settings.ordering.takeout)
-  check("today's code is shown in Settings and in the top bar", (await staff.getByText(boot.tableCode).count()) >= 2, `code ${boot.tableCode}`)
-  await staff.getByRole('button', { name: /See each table's code/ }).click()
-  check('every table has a QR code picture', (await staff.getByRole('dialog').locator('svg rect, svg path').count()) > boot.tables.length)
+  check("today's code is shown on the QR Codes screen and in the top bar", (await staff.getByText(boot.tableCode).count()) >= 2, `code ${boot.tableCode}`)
+  check('every table has its QR code on the screen, with Print', (await staff.locator('li svg').count()) === boot.tables.length && (await staff.getByRole('button', { name: 'Print', exact: true }).count()) === boot.tables.length, `${await staff.locator('li svg').count()} codes for ${boot.tables.length} tables`)
   await shot(staff, 'settings-qr')
   await staff.keyboard.press('Escape')
 
@@ -178,7 +180,7 @@ try {
 
   // ---- takeout opening hours: set in Settings, obeyed on the guest's phone ------------------------
   console.log('\nTakeout opening hours')
-  await staff.goto(`${BASE}/settings`)
+  await staff.goto(`${BASE}/qr`)
   await staff.getByRole('switch', { name: 'Take takeout orders only during set hours' }).click()
   await staff.getByLabel('Monday first order').waitFor({ timeout: 5000 })
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -311,6 +313,40 @@ try {
   await staff.waitForTimeout(1200)
   boot = await api('GET', 'bootstrap', null, token)
   check('receiving the order adds the delivery to stock', boot.inventory.find((i) => i.id === first.id).onHand === first.onHand + 7 && boot.purchaseOrders.find((p) => p.id === po.id).status === 'received')
+
+  // ---- a real photo on a dish ------------------------------------------------------------------------
+  console.log('\nDish photos')
+  await staff.goto(`${BASE}/menu`)
+  await staff.getByRole('button', { name: 'Edit item' }).first().click()
+  const dishName = await staff.getByLabel('Name', { exact: true }).inputValue()
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  await staff.getByLabel('Photo file').setInputFiles({ name: 'dish.png', mimeType: 'image/png', buffer: png })
+  await staff.getByRole('img', { name: /^Photo of/ }).waitFor({ timeout: 8000 })
+  await staff.getByRole('button', { name: 'Save item' }).click()
+  await staff.waitForTimeout(1500)
+  boot = await api('GET', 'bootstrap', null, token)
+  const pictured = boot.menu.find((m) => m.name === dishName)
+  const served = pictured?.photo ? await fetch(`${BASE}/api/public/photo/${pictured.photo}`) : null
+  check('a photo added in the menu editor is saved and served as a picture', served?.status === 200 && served.headers.get('content-type') === 'image/jpeg', `${dishName}: ${pictured?.photo} ${served?.status} ${served?.headers.get('content-type')}`)
+  check('the menu list shows the photo', (await staff.locator(`img[src*="${pictured?.photo}"]`).count()) > 0)
+  await phone.goto(`${BASE}/m/${boot.orderCode}`)
+  await phone.locator(`img[src*="${pictured?.photo}"]`).first().waitFor({ timeout: 10000 })
+  check('guests see the photo on the menu', true)
+  await shot(phone, 'guest-menu-photo')
+  await staff.getByRole('button', { name: 'Edit item' }).first().click()
+  await staff.getByRole('button', { name: 'Remove' }).click()
+  await staff.getByRole('button', { name: 'Save item' }).click()
+  await staff.waitForTimeout(1500)
+  boot = await api('GET', 'bootstrap', null, token)
+  check('removing the photo brings the icon back', boot.menu.find((m) => m.name === dishName).photo === null && (await fetch(`${BASE}/api/public/photo/${pictured.photo}`)).status === 404)
+
+  // ---- Clover is offered as a card machine --------------------------------------------------------
+  console.log('\nClover')
+  await staff.goto(`${BASE}/settings`)
+  await staff.getByLabel('Card payments are taken with').selectOption('clover')
+  await staff.getByText(/Clover is not switched on for this system yet|Connect Clover/).first().waitFor({ timeout: 8000 })
+  check('Clover can be chosen as the card machine, and says what it still needs', true)
+  await api('PATCH', 'settings', { terminal: { mode: 'standalone' } }, token)
 
   // ---- tax set-up is the owner's choice ------------------------------------------------------------
   console.log('\nTax set-up')

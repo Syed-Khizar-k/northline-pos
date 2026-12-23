@@ -1,4 +1,4 @@
-import { ArrowLeft, Buildings, MagnifyingGlass, Moon, SignOut, Sun, UsersThree } from '@phosphor-icons/react'
+import { ArrowLeft, Buildings, EnvelopeOpen, EnvelopeSimple, MagnifyingGlass, Moon, SignOut, Sun, Trash, UsersThree } from '@phosphor-icons/react'
 import { useCallback, useEffect, useState } from 'react'
 import { Stat } from '../components/charts'
 import { Badge, Button, Card, CardTitle, Empty, IconButton, Input, Page, Segmented, TableCard, td, th, tr } from '../components/ui'
@@ -35,9 +35,29 @@ interface UserRow {
   lastLogin: number | null
 }
 interface Overview {
-  totals: { restaurants: number; activeRestaurants: number; users: number; pendingUsers: number; orders: number; revenue: number; newRestaurants30d: number; signedInNow: number }
+  totals: { restaurants: number; activeRestaurants: number; users: number; pendingUsers: number; orders: number; revenue: number; newRestaurants30d: number; signedInNow: number; unreadMessages: number }
   restaurants: RestaurantRow[]
 }
+interface ContactRow {
+  id: number
+  name: string
+  email: string
+  business: string
+  phone: string
+  locations: string
+  topic: 'demo' | 'sales' | 'support' | 'other'
+  message: string
+  createdAt: number
+  read: boolean
+}
+interface Inbox {
+  messages: ContactRow[]
+  unread: number
+}
+const TOPIC_LABEL = { demo: 'Demo request', sales: 'Pricing', support: 'Support', other: 'Other' } as const
+const TOPIC_TONE = { demo: 'good', sales: 'info', support: 'warn', other: 'neutral' } as const
+const SIZE_LABEL: Record<string, string> = { '1': '1 location', '2-5': '2 to 5 locations', '6-20': '6 to 20 locations', '21+': 'More than 20 locations' }
+
 interface Detail {
   restaurant: RestaurantRow
   users: UserRow[]
@@ -163,6 +183,75 @@ function RestaurantDetail({ id, onBack, onChanged }: { id: number; onBack: () =>
   )
 }
 
+/** Messages sent from the contact form on the website. */
+function WebsiteMessages({ onUnread }: { onUnread: (n: number) => void }) {
+  const [box, , setBox] = useLoad<Inbox>('platform/messages')
+  const [only, setOnly] = useState<'all' | 'unread'>('all')
+  const toast = useStore((s) => s.toast)
+  const apply = async (call: Promise<Inbox>) => {
+    try {
+      const next = await call
+      setBox(next)
+      onUnread(next.unread)
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Could not update the message', 'error')
+    }
+  }
+  const remove = async (m: ContactRow) => {
+    const ok = await confirm({ title: `Delete the message from ${m.name}?`, body: 'It is removed for good.', confirmLabel: 'Delete', danger: true })
+    if (ok) await apply(request<Inbox>('DELETE', `platform/messages/${m.id}`))
+  }
+  if (!box) return <p className="py-10 text-center text-sm text-ink-2">Loading…</p>
+  const list = only === 'unread' ? box.messages.filter((m) => !m.read) : box.messages
+  return (
+    <>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <Segmented size="sm" value={only} onChange={setOnly} options={[{ value: 'all', label: `All ${box.messages.length}` }, { value: 'unread', label: `Unread ${box.unread}` }]} />
+        <p className="text-xs text-ink-2">Sent from the contact form on the website.</p>
+      </div>
+      {list.length === 0 ? (
+        <Card>
+          <Empty icon={<EnvelopeSimple size={26} />} title={only === 'unread' ? 'Nothing unread' : 'No messages yet'} sub="Messages from the website's contact form appear here." />
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {list.map((m) => (
+            <Card key={m.id} className={m.read ? '' : 'border-l-[3px] border-l-brand'}>
+              <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                    {m.name}
+                    <Badge tone={TOPIC_TONE[m.topic]}>{TOPIC_LABEL[m.topic]}</Badge>
+                    {!m.read && <Badge tone="good">New</Badge>}
+                  </p>
+                  <p className="mt-1 text-xs text-ink-2">
+                    <a href={`mailto:${m.email}`} className="font-medium text-brand hover:underline">
+                      {m.email}
+                    </a>
+                    {m.phone && <> · {m.phone}</>}
+                    {m.business && <> · {m.business}</>}
+                    {m.locations && <> · {SIZE_LABEL[m.locations] ?? m.locations}</>}
+                  </p>
+                </div>
+                <p className="text-xs text-ink-2">{fmtDate(m.createdAt, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>
+              </div>
+              <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap">{m.message}</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => apply(request<Inbox>('PATCH', `platform/messages/${m.id}`, { read: !m.read }))}>
+                  <EnvelopeOpen size={15} className="mr-1.5" /> {m.read ? 'Mark as unread' : 'Mark as read'}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => remove(m)}>
+                  <Trash size={15} className="mr-1.5" /> Delete
+                </Button>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 function AllUsers() {
   const [q, setQ] = useState('')
   const [term, setTerm] = useState('')
@@ -209,10 +298,13 @@ export default function Platform() {
   const me = useStore((s) => s.me)
   const theme = useStore((s) => s.theme)
   const { logout, toggleTheme } = useStore.getState()
-  const [view, setView] = useState<'restaurants' | 'users'>('restaurants')
+  const [view, setView] = useState<'restaurants' | 'users' | 'messages'>('restaurants')
+  // the count on the Messages tab: from the overview, then from the inbox once it has been opened
+  const [seen, setSeen] = useState<number | null>(null)
   const [open, setOpen] = useState<number | null>(null)
   const [q, setQ] = useState('')
   const [o, reload] = useLoad<Overview>('platform/overview')
+  const unread = seen ?? o?.totals.unreadMessages ?? 0
   const list = (o?.restaurants ?? []).filter((r) => `${r.name} ${r.owner?.email ?? ''} ${r.restaurantId}`.toLowerCase().includes(q.trim().toLowerCase()))
 
   return (
@@ -243,7 +335,19 @@ export default function Platform() {
                 <Stat label="Net sales processed" value={money0(o?.totals.revenue ?? 0)} hint="After discounts, before tax" />
               </div>
               <div className="mb-3 flex flex-wrap items-center gap-3 sm:mb-4">
-                <Segmented value={view} onChange={setView} options={[{ value: 'restaurants', label: 'Restaurants' }, { value: 'users', label: 'All users' }]} />
+                <Segmented value={view} onChange={setView} options={[
+                    { value: 'restaurants', label: 'Restaurants' },
+                    { value: 'users', label: 'All users' },
+                    {
+                      value: 'messages',
+                      label: (
+                        <>
+                          Messages
+                          {unread > 0 && <span className="tnum rounded-full bg-brand px-1.5 text-[11px] leading-[18px] font-semibold text-on-brand">{unread}</span>}
+                        </>
+                      ),
+                    },
+                  ]} />
                 {view === 'restaurants' && (
                   <div className="relative min-w-0 flex-1 sm:max-w-xs">
                     <MagnifyingGlass size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" />
@@ -251,7 +355,9 @@ export default function Platform() {
                   </div>
                 )}
               </div>
-              {view === 'users' ? (
+              {view === 'messages' ? (
+                <WebsiteMessages onUnread={setSeen} />
+              ) : view === 'users' ? (
                 <AllUsers />
               ) : (
                 <TableCard>

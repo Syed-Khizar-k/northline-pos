@@ -17,16 +17,20 @@ const MODES: { id: Mode; label: string; icon: typeof SignIn; title: string; sub:
   { id: 'staff', label: 'Join as staff', icon: IdentificationBadge, title: 'Join your restaurant', sub: 'Enter the restaurant ID your owner or manager gave you.' },
 ]
 
+// a full page load, so the website opens even for someone who has just signed out in this tab
+const HOME = import.meta.env.BASE_URL
+const AUTH = `${import.meta.env.BASE_URL}auth`
+
 /** Left-hand panel shared by the sign-in and waiting screens. */
 function Shell({ children }: { children: ReactNode }) {
   const now = useNow(10000)
   return (
     <div className="grid h-full lg:grid-cols-[1.1fr_1fr]">
       <div className="hidden flex-col justify-between bg-side p-10 text-white lg:flex xl:p-12">
-        <div className="flex items-center gap-2.5">
+        <a href={HOME} className="flex items-center gap-2.5 self-start" title="Back to the website">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#2fae90] font-bold text-[#06231c]">N</span>
           <span className="text-base font-semibold">{APP_NAME}</span>
-        </div>
+        </a>
         <div>
           <p className="tnum text-6xl font-semibold tracking-tight xl:text-7xl">{fmtTime(now)}</p>
           <p className="mt-3 text-lg text-white/60">{fmtDateLong(now)}</p>
@@ -35,10 +39,10 @@ function Shell({ children }: { children: ReactNode }) {
       </div>
       <div className="flex flex-col items-center overflow-y-auto bg-bg px-5 py-8">
         <div className="my-auto w-full max-w-[380px]">
-          <div className="mb-6 flex items-center justify-center gap-2.5 lg:hidden">
+          <a href={HOME} className="mb-6 flex items-center justify-center gap-2.5 lg:hidden">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#2fae90] text-sm font-bold text-[#06231c]">N</span>
             <span className="text-[15px] font-semibold">{APP_NAME}</span>
-          </div>
+          </a>
           {children}
         </div>
       </div>
@@ -47,7 +51,11 @@ function Shell({ children }: { children: ReactNode }) {
 }
 
 export default function Login() {
-  const [mode, setMode] = useState<Mode>('signin')
+  // the website links straight to a tab: /auth?mode=restaurant
+  const [mode, setMode] = useState<Mode>(() => {
+    const asked = new URLSearchParams(window.location.search).get('mode')
+    return MODES.some((x) => x.id === asked) ? (asked as Mode) : 'signin'
+  })
   const [f, setF] = useState({ restaurantName: '', restaurantId: '', name: '', email: '', password: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -224,7 +232,7 @@ export function ResetPassword() {
     setBusy(false)
   }
   const home = (
-    <a href="/" className="mt-5 block w-full text-center text-[13px] font-semibold text-brand hover:underline">
+    <a href={AUTH} className="mt-5 block w-full text-center text-[13px] font-semibold text-brand hover:underline">
       Go to sign in
     </a>
   )

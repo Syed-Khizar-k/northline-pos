@@ -375,7 +375,12 @@ function reportError(e: unknown) {
   useStore.getState().toast(err.status === 0 ? `${err.message}. That change was not saved.` : err.message, 'error')
 }
 
+/** True once someone has been signed out in this tab: they are a user, so "/" is the sign-in page for them, not the website. */
+let ended = false
+export const sessionEnded = () => ended
+
 function signedOut() {
+  ended = true
   setToken(null)
   known = {}
   clearTimeout(settingsTimer)

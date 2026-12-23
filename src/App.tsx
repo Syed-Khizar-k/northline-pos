@@ -8,7 +8,7 @@ import { lazyPage } from './lib/platform'
 import { screensFor } from './nav'
 import Login, { ResetPassword, Waiting } from './pages/Login'
 import Pos from './pages/Pos'
-import { useStore } from './store'
+import { sessionEnded, useStore } from './store'
 
 const Booking = lazyPage(() => import('./pages/Booking'))
 const GuestOrder = lazyPage(() => import('./pages/GuestOrder'))
@@ -22,6 +22,7 @@ const Messages = lazyPage(() => import('./pages/Messages'))
 const Orders = lazyPage(() => import('./pages/Orders'))
 const Payroll = lazyPage(() => import('./pages/Payroll'))
 const Platform = lazyPage(() => import('./pages/Platform'))
+const Site = lazyPage(() => import('./site'))
 const QrCodes = lazyPage(() => import('./pages/QrCodes'))
 const Reports = lazyPage(() => import('./pages/Reports'))
 const Reservations = lazyPage(() => import('./pages/Reservations'))
@@ -76,7 +77,18 @@ export default function App() {
     )
   // the link in a "forgot my password" email
   if (pathname.startsWith('/reset/')) return <ResetPassword />
+  // the public website: about and contact for anyone, the home page for a visitor
+  if (pathname === '/about' || pathname === '/contact' || (pathname === '/' && phase === 'signedOut' && !sessionEnded()))
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<div className="h-full bg-[#fbf9f6]" />}>
+          <Site />
+        </Suspense>
+      </ErrorBoundary>
+    )
   if (phase === 'loading') return <PageLoading />
+  // signing in and signing up live at /auth
+  if (phase === 'signedOut' && pathname !== '/auth') return <Navigate to="/auth" replace />
   if (phase === 'signedOut' || phase === 'waiting' || !screens)
     return (
       <>
